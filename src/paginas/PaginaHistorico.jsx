@@ -180,6 +180,7 @@ export function PaginaHistorico() {
           aoFinalizar={recarregar}
           aoExcluir={() => excluir([atendimentoSelecionado.id], `a conversa com ${atendimentoSelecionado.nome}`)}
           excluindo={excluindo}
+          erroExclusao={erroExclusao}
         />
       )}
     </LayoutPainel>

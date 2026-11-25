@@ -16,7 +16,7 @@ const estiloMensagem = {
   atendente: { rotulo: 'Secretaria', lado: 'justify-start', balao: 'rounded-tl-sm bg-sky-100 text-slate-800', detalhe: 'text-slate-500' },
 }
 
-export function PainelConversa({ atendimento, aoFechar, aoFinalizar, aoExcluir, excluindo = false }) {
+export function PainelConversa({ atendimento, aoFechar, aoFinalizar, aoExcluir, excluindo = false, erroExclusao = null }) {
   const mensagens = useConsulta(useCallback(() => buscarMensagensConversa(atendimento.id), [atendimento.id]), [])
   const [finalizando, setFinalizando] = useState(false)
   const [erroFinalizar, setErroFinalizar] = useState(null)
@@ -87,6 +87,7 @@ export function PainelConversa({ atendimento, aoFechar, aoFinalizar, aoExcluir, 
             </p>
           )}
           {erroFinalizar && <p role="alert" className="mt-3 text-xs text-red-600">Não foi possível finalizar: {erroFinalizar}</p>}
+          {erroExclusao && <p role="alert" className="mt-3 text-xs text-red-600">Não foi possível excluir: {erroExclusao}</p>}
         </div>
 
         <div className="flex-1 overflow-y-auto bg-slate-50 px-6 py-5">
