@@ -1,8 +1,3 @@
--- Corrige a exclusão de conversas pelo painel. A 0012 usava a coluna
--- perguntas_nao_respondidas.criada_em, que não existe em bancos onde a tabela
--- foi criada antes da 0004 ("column p.criada_em does not exist").
--- Agora a pergunta sem resposta é ligada à conversa pelo texto da mensagem do aluno.
--- Idempotente: pode rodar mais de uma vez.
 
 create or replace function public.painel_excluir_conversas(p_ids uuid[])
 returns integer
