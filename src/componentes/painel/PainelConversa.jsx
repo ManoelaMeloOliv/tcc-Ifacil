@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AvisoConsulta } from '../interface/AvisoConsulta'
-import { useConsulta } from '../interface/useConsulta'
-import { IconeFechar, IconeLixeira, IconeWhatsApp } from './IconesPainel'
-import { finalizarAtendimento, formatarDataAtendimento, buscarMensagensConversa, statusAtendimento } from '../../servicos/historico'
+import { IconeEnviar, IconeFechar, IconeLixeira, IconeWhatsApp } from './IconesPainel'
+import {
+  buscarMensagensConversa,
+  buscarSaidaPendente,
+  enviarMensagem,
+  finalizarAtendimento,
+  formatarDataAtendimento,
+  statusAtendimento,
+} from '../../servicos/historico'
+
+const INTERVALO_ATUALIZACAO_MS = 5000
 
 function TextoWhatsApp({ texto }) {
   return texto.split(/(\*[^*\n]+\*)/g).map((parte, indice) => (
@@ -16,12 +24,67 @@ const estiloMensagem = {
   atendente: { rotulo: 'Secretaria', lado: 'justify-start', balao: 'rounded-tl-sm bg-sky-100 text-slate-800', detalhe: 'text-slate-500' },
 }
 
-export function PainelConversa({ atendimento, aoFechar, aoFinalizar, aoExcluir, excluindo = false, erroExclusao = null }) {
-  const mensagens = useConsulta(useCallback(() => buscarMensagensConversa(atendimento.id), [atendimento.id]), [])
-  const [finalizando, setFinalizando] = useState(false)
-  const [erroFinalizar, setErroFinalizar] = useState(null)
+const rotuloFila = {
+  pendente: 'na fila',
+  enviando: 'enviando...',
+  erro: 'não foi entregue',
+}
+
+export function PainelConversa({ atendimento, aoFechar, aoAtualizar, aoExcluir, excluindo = false, erroExclusao = null }) {
+  const [mensagens, definirMensagens] = useState([])
+  const [fila, definirFila] = useState([])
+  const [carregandoInicial, definirCarregandoInicial] = useState(true)
+  const [erroCarregar, definirErroCarregar] = useState(null)
+  const [versao, definirVersao] = useState(0)
+
+  const [rascunho, definirRascunho] = useState('')
+  const [enviando, definirEnviando] = useState(false)
+  const [erroEnvio, definirErroEnvio] = useState(null)
+
+  const [finalizando, definirFinalizando] = useState(false)
+  const [erroFinalizar, definirErroFinalizar] = useState(null)
+
+  const fimDaLista = useRef(null)
   const status = statusAtendimento[atendimento.status]
   const aguardando = atendimento.status === 'encaminhada'
+
+  const recarregar = useCallback(() => definirVersao((atual) => atual + 1), [])
+
+  // Atualiza sozinho enquanto a gaveta está aberta: é assim que a resposta sai
+  // de "enviando..." para entregue, e que a réplica do aluno aparece sem F5.
+  useEffect(() => {
+    let ativo = true
+    let emVoo = false
+    definirCarregandoInicial(true)
+
+    async function ciclo() {
+      if (emVoo) return
+      emVoo = true
+      try {
+        const [lista, pendentes] = await Promise.all([
+          buscarMensagensConversa(atendimento.id),
+          buscarSaidaPendente(atendimento.id),
+        ])
+        if (!ativo) return
+        definirMensagens(lista)
+        definirFila(pendentes)
+        definirErroCarregar(null)
+      } catch (falha) {
+        if (ativo) definirErroCarregar(falha)
+      } finally {
+        emVoo = false
+        if (ativo) definirCarregandoInicial(false)
+      }
+    }
+
+    ciclo()
+    const temporizador = setInterval(ciclo, INTERVALO_ATUALIZACAO_MS)
+
+    return () => {
+      ativo = false
+      clearInterval(temporizador)
+    }
+  }, [atendimento.id, versao])
 
   useEffect(() => {
     function aoPressionarEsc(evento) {
@@ -32,16 +95,46 @@ export function PainelConversa({ atendimento, aoFechar, aoFinalizar, aoExcluir, 
     return () => document.removeEventListener('keydown', aoPressionarEsc)
   }, [aoFechar])
 
+  useEffect(() => {
+    fimDaLista.current?.scrollIntoView({ block: 'end' })
+  }, [mensagens.length, fila.length])
+
   async function finalizar() {
-    setFinalizando(true)
-    setErroFinalizar(null)
+    definirFinalizando(true)
+    definirErroFinalizar(null)
     try {
       await finalizarAtendimento(atendimento.id)
-      aoFinalizar()
+      aoAtualizar?.()
     } catch (falha) {
-      setErroFinalizar(falha.message ?? 'Erro desconhecido')
+      definirErroFinalizar(falha.message ?? 'Erro desconhecido')
     } finally {
-      setFinalizando(false)
+      definirFinalizando(false)
+    }
+  }
+
+  async function responder(evento) {
+    evento?.preventDefault()
+    const texto = rascunho.trim()
+    if (!texto || enviando) return
+
+    definirEnviando(true)
+    definirErroEnvio(null)
+    try {
+      await enviarMensagem(atendimento.id, texto)
+      definirRascunho('')
+      recarregar()
+      aoAtualizar?.()
+    } catch (falha) {
+      definirErroEnvio(falha.message ?? 'Erro desconhecido')
+    } finally {
+      definirEnviando(false)
+    }
+  }
+
+  function aoDigitar(evento) {
+    if (evento.key === 'Enter' && !evento.shiftKey) {
+      evento.preventDefault()
+      responder()
     }
   }
 
@@ -83,7 +176,7 @@ export function PainelConversa({ atendimento, aoFechar, aoFinalizar, aoExcluir, 
 
           {aguardando && (
             <p className="mt-3 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs leading-5 text-red-600">
-              Esta conversa aguarda atendimento humano e o bot fica em silêncio com o aluno por até 24 horas sem conversa. Responda pelo WhatsApp do número do bot e, ao terminar, marque como resolvido para o bot voltar a atender.
+              Esta conversa aguarda atendimento humano e o bot fica em silêncio com o aluno por até 24 horas sem conversa. Responda na caixa abaixo e, ao terminar, marque como resolvido para o bot voltar a atender.
             </p>
           )}
           {erroFinalizar && <p role="alert" className="mt-3 text-xs text-red-600">Não foi possível finalizar: {erroFinalizar}</p>}
@@ -91,10 +184,12 @@ export function PainelConversa({ atendimento, aoFechar, aoFinalizar, aoExcluir, 
         </div>
 
         <div className="flex-1 overflow-y-auto bg-slate-50 px-6 py-5">
-          <AvisoConsulta carregando={mensagens.carregando} erro={mensagens.erro} aoTentarNovamente={mensagens.recarregar}>
-            {mensagens.dados.length === 0 && <p className="py-12 text-center text-sm text-slate-400">Nenhuma mensagem registrada.</p>}
+          <AvisoConsulta carregando={carregandoInicial} erro={erroCarregar} aoTentarNovamente={recarregar}>
+            {mensagens.length === 0 && fila.length === 0 && (
+              <p className="py-12 text-center text-sm text-slate-400">Nenhuma mensagem registrada.</p>
+            )}
             <ol className="space-y-3">
-              {mensagens.dados.map((mensagem) => {
+              {mensagens.map((mensagem) => {
                 const estilo = estiloMensagem[mensagem.autor] ?? estiloMensagem.bot
                 return (
                   <li key={mensagem.id} className={`flex ${estilo.lado}`}>
@@ -109,9 +204,55 @@ export function PainelConversa({ atendimento, aoFechar, aoFinalizar, aoExcluir, 
                   </li>
                 )
               })}
+
+              {fila.map((item) => {
+                const falhou = item.status === 'erro'
+                return (
+                  <li key={item.id} className="flex justify-start">
+                    <div className={`max-w-[85%] rounded-lg rounded-tl-sm border border-dashed px-4 py-2.5 text-sm leading-6 ${falhou ? 'border-red-300 bg-red-50 text-slate-800' : 'border-sky-300 bg-sky-50/60 text-slate-700'}`}>
+                      <p className="whitespace-pre-wrap break-words"><TextoWhatsApp texto={item.texto} /></p>
+                      <p className={`mt-1 flex flex-wrap items-center gap-x-2 text-[11px] ${falhou ? 'text-red-600' : 'text-slate-500'}`}>
+                        <span>Secretaria · {rotuloFila[item.status] ?? item.status}</span>
+                        {falhou && item.erro && <span className="font-semibold">{item.erro}</span>}
+                      </p>
+                    </div>
+                  </li>
+                )
+              })}
             </ol>
+            <div ref={fimDaLista} />
           </AvisoConsulta>
         </div>
+
+        <form onSubmit={responder} className="border-t border-slate-100 bg-superficie px-6 py-4">
+          <label htmlFor="resposta-secretaria" className="sr-only">Responder ao aluno</label>
+          <div className="flex items-end gap-3">
+            <textarea
+              id="resposta-secretaria"
+              value={rascunho}
+              onChange={(evento) => definirRascunho(evento.target.value)}
+              onKeyDown={aoDigitar}
+              disabled={enviando}
+              rows={2}
+              maxLength={4000}
+              placeholder="Escreva a resposta e pressione Enter para enviar"
+              className="max-h-40 min-h-[2.75rem] flex-1 resize-y rounded-lg border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:bg-superficie focus:ring-4 focus:ring-emerald-500/10 disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={enviando || !rascunho.trim()}
+              className="inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-400 px-4 text-sm font-semibold text-ink transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <IconeEnviar className="h-4 w-4" />
+              {enviando ? 'Enviando...' : 'Enviar'}
+            </button>
+          </div>
+
+          <p className="mt-2 text-[11px] leading-5 text-slate-400">
+            Shift+Enter quebra a linha. A mensagem entra numa fila e sai pelo WhatsApp em alguns segundos; enquanto você atende, o bot fica em silêncio com este aluno.
+          </p>
+          {erroEnvio && <p role="alert" className="mt-1 text-xs text-red-600">Não foi possível enviar: {erroEnvio}</p>}
+        </form>
       </aside>
     </div>
   )

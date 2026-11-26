@@ -219,3 +219,12 @@ export function IconeSol(props) {
     </BaseIcone>
   );
 }
+
+export function IconeEnviar(props) {
+  return (
+    <BaseIcone {...props}>
+      <path d="M4.5 12 20 4.5l-7.5 15.5-2-6-6-2Z" {...propsTraco} />
+      <path d="m10.5 13.5 9.5-9" {...propsTraco} />
+    </BaseIcone>
+  );
+}

@@ -177,7 +177,7 @@ export function PaginaHistorico() {
           key={atendimentoSelecionado.id}
           atendimento={atendimentoSelecionado}
           aoFechar={() => definirIdSelecionado(null)}
-          aoFinalizar={recarregar}
+          aoAtualizar={recarregar}
           aoExcluir={() => excluir([atendimentoSelecionado.id], `a conversa com ${atendimentoSelecionado.nome}`)}
           excluindo={excluindo}
           erroExclusao={erroExclusao}

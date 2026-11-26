@@ -131,3 +131,42 @@ export async function excluirConversas(ids) {
   if (error) throw error
   return data ?? 0
 }
+
+/**
+ * Enfileira uma resposta da secretaria para o aluno.
+ *
+ * O painel não fala com a Evolution API (ela escuta só em 127.0.0.1, e a chave
+ * dela não pode ir para o navegador). A RPC grava em mensagens_saida e o n8n,
+ * que roda ao lado da Evolution, entrega e confirma. Ver
+ * supabase/migrations/0015_responder_pelo_painel.sql.
+ */
+export async function enviarMensagem(conversaId, texto) {
+  const { data, error } = await supabase.rpc('painel_enviar_mensagem', {
+    p_conversa: conversaId,
+    p_texto: texto,
+  })
+
+  if (error) throw error
+  return data
+}
+
+/** Mensagens que o painel pediu e que ainda não saíram (ou falharam). */
+export async function buscarSaidaPendente(conversaId) {
+  const { data, error } = await supabase
+    .from('mensagens_saida')
+    .select('id, texto, status, erro, tentativas, criada_em')
+    .eq('conversa_id', conversaId)
+    .neq('status', 'enviada')
+    .order('criada_em', { ascending: true })
+
+  if (error) throw error
+
+  return (data ?? []).map((linha) => ({
+    id: linha.id,
+    texto: linha.texto ?? '',
+    status: linha.status,
+    erro: linha.erro,
+    tentativas: linha.tentativas ?? 0,
+    criadaEm: linha.criada_em,
+  }))
+}
