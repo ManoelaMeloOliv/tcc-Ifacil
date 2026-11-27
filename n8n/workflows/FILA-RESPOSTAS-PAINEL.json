@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Entrega as respostas escritas no painel\n\nO painel não alcança a Evolution API (ela escuta só em 127.0.0.1), então ele\nenfileira em `public.mensagens_saida` no Supabase. Este fluxo esvazia a fila.\n\n**Já vem configurado:** instância `aifacil`, credenciais Postgres Supabase e\nEvolution API (apikey). Depende da migration\n`supabase/migrations/0015_responder_pelo_painel.sql`.\n\nNão precisa de IF para fila vazia: o nó Postgres não devolve itens e o fluxo\npara sozinho. Duas execuções simultâneas não enviam a mesma mensagem duas\nvezes porque `painel_proximas_saidas` usa FOR UPDATE SKIP LOCKED.\n\nSe a fila travar, olhe `select * from mensagens_saida where status <> 'enviada'`.",
+        "content": "## Entrega as respostas escritas no painel\n\nO painel não alcança a Evolution API (ela escuta só em 127.0.0.1), então ele\nenfileira em `public.mensagens_saida` no Supabase. Este fluxo esvazia a fila a cada 3 segundos.\n\n**Já vem configurado:** instância `aifacil`, credenciais Postgres Supabase e\nEvolution API (apikey). Depende da migration\n`supabase/migrations/0015_responder_pelo_painel.sql`.\n\nNão precisa de IF para fila vazia: o nó Postgres não devolve itens e o fluxo\npara sozinho. Duas execuções simultâneas não enviam a mesma mensagem duas\nvezes porque `painel_proximas_saidas` usa FOR UPDATE SKIP LOCKED.\n\nSe a fila travar, olhe `select * from mensagens_saida where status <> 'enviada'`.",
         "height": 420,
         "width": 460
       },
@@ -22,13 +22,13 @@
           "interval": [
             {
               "field": "seconds",
-              "secondsInterval": 10
+              "secondsInterval": 3
             }
           ]
         }
       },
       "id": "a1000000-0000-4000-8000-000000000002",
-      "name": "A cada 10 segundos",
+      "name": "A cada 3 segundos",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
@@ -96,7 +96,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ number: $json.telefone, text: $json.texto, delay: 600 }) }}",
+        "jsonBody": "={{ JSON.stringify({ number: $json.telefone, text: $json.texto }) }}",
         "options": {}
       },
       "id": "a1000000-0000-4000-8000-000000000005",
@@ -163,17 +163,6 @@
     }
   ],
   "connections": {
-    "A cada 10 segundos": {
-      "main": [
-        [
-          {
-            "node": "Configuração",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Configuração": {
       "main": [
         [
@@ -208,6 +197,17 @@
         [
           {
             "node": "Registrar falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 3 segundos": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
             "type": "main",
             "index": 0
           }
