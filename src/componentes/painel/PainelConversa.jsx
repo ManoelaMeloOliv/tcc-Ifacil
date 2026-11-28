@@ -12,6 +12,20 @@ import {
 
 const INTERVALO_ATUALIZACAO_MS = 5000
 
+// A fila costuma esvaziar em segundos. Passou disso, quem entrega não está de
+// pé: n8n fora do ar, fluxo despublicado ou Evolution API sem responder. Sem
+// este aviso a secretaria escreve, lê "na fila" e não descobre que a mensagem
+// não chegou ao aluno.
+const LIMIAR_FILA_PARADA_MS = 60000
+
+function esperaEmTexto(ms) {
+  const minutos = Math.floor(ms / 60000)
+  if (minutos < 60) return `${minutos} min`
+  const horas = Math.floor(minutos / 60)
+  if (horas < 24) return `${horas} h`
+  return `${Math.floor(horas / 24)} dia(s)`
+}
+
 function TextoWhatsApp({ texto }) {
   return texto.split(/(\*[^*\n]+\*)/g).map((parte, indice) => (
     /^\*[^*\n]+\*$/.test(parte) ? <strong key={indice}>{parte.slice(1, -1)}</strong> : parte
@@ -47,6 +61,18 @@ export function PainelConversa({ atendimento, aoFechar, aoAtualizar, aoExcluir, 
   const fimDaLista = useRef(null)
   const status = statusAtendimento[atendimento.status]
   const aguardando = atendimento.status === 'encaminhada'
+
+  // Recalculado a cada ciclo de atualização, porque definirFila entrega uma
+  // lista nova a cada 5 segundos e a tela redesenha junto.
+  const agora = Date.now()
+  const esperaDaFila = (item) => {
+    const criada = new Date(item.criadaEm).getTime()
+    return Number.isFinite(criada) ? Math.max(agora - criada, 0) : 0
+  }
+  const filaParada = fila.filter(
+    (item) => (item.status === 'pendente' || item.status === 'enviando') && esperaDaFila(item) > LIMIAR_FILA_PARADA_MS,
+  )
+  const esperaMaisAntiga = filaParada.reduce((maior, item) => Math.max(maior, esperaDaFila(item)), 0)
 
   const recarregar = useCallback(() => definirVersao((atual) => atual + 1), [])
 
@@ -179,6 +205,12 @@ export function PainelConversa({ atendimento, aoFechar, aoAtualizar, aoExcluir, 
               Esta conversa aguarda atendimento humano e o bot fica em silêncio com o aluno por até 24 horas sem conversa. Responda na caixa abaixo e, ao terminar, marque como resolvido para o bot voltar a atender.
             </p>
           )}
+          {filaParada.length > 0 && (
+            <p role="status" className="mt-3 rounded-lg bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-700">
+              <strong className="font-semibold">A entrega parece estar parada.</strong>{' '}
+              {filaParada.length === 1 ? 'Uma resposta está' : `${filaParada.length} respostas estão`} na fila há {esperaEmTexto(esperaMaisAntiga)} e ainda não {filaParada.length === 1 ? 'saiu' : 'saíram'} pelo WhatsApp. Nada foi perdido: a fila é esvaziada sozinha quando o serviço de envio voltar. Se continuar assim, avise o responsável técnico e, se o aluno precisar da resposta agora, use o botão Abrir no WhatsApp.
+            </p>
+          )}
           {erroFinalizar && <p role="alert" className="mt-3 text-xs text-red-600">Não foi possível finalizar: {erroFinalizar}</p>}
           {erroExclusao && <p role="alert" className="mt-3 text-xs text-red-600">Não foi possível excluir: {erroExclusao}</p>}
         </div>
@@ -207,12 +239,21 @@ export function PainelConversa({ atendimento, aoFechar, aoAtualizar, aoExcluir, 
 
               {fila.map((item) => {
                 const falhou = item.status === 'erro'
+                const parada = filaParada.includes(item)
+                const moldura = falhou
+                  ? 'border-red-300 bg-red-50 text-slate-800'
+                  : parada
+                    ? 'border-amber-300 bg-amber-50 text-slate-800'
+                    : 'border-sky-300 bg-sky-50/60 text-slate-700'
                 return (
                   <li key={item.id} className="flex justify-start">
-                    <div className={`max-w-[85%] rounded-lg rounded-tl-sm border border-dashed px-4 py-2.5 text-sm leading-6 ${falhou ? 'border-red-300 bg-red-50 text-slate-800' : 'border-sky-300 bg-sky-50/60 text-slate-700'}`}>
+                    <div className={`max-w-[85%] rounded-lg rounded-tl-sm border border-dashed px-4 py-2.5 text-sm leading-6 ${moldura}`}>
                       <p className="whitespace-pre-wrap break-words"><TextoWhatsApp texto={item.texto} /></p>
-                      <p className={`mt-1 flex flex-wrap items-center gap-x-2 text-[11px] ${falhou ? 'text-red-600' : 'text-slate-500'}`}>
-                        <span>Secretaria · {rotuloFila[item.status] ?? item.status}</span>
+                      <p className={`mt-1 flex flex-wrap items-center gap-x-2 text-[11px] ${falhou ? 'text-red-600' : parada ? 'text-amber-700' : 'text-slate-500'}`}>
+                        <span>
+                          Secretaria · {rotuloFila[item.status] ?? item.status}
+                          {parada && ` há ${esperaEmTexto(esperaDaFila(item))}`}
+                        </span>
                         {falhou && item.erro && <span className="font-semibold">{item.erro}</span>}
                       </p>
                     </div>
